@@ -2,6 +2,7 @@ const std = @import("std");
 const zvar = @import("zvar");
 const args = @import("args/args_extern.zig");
 const sys_ext = @import("sys_extern.zig");
+const host = @import("host_extern.zig");
 const c = @cImport({
     @cInclude("SDL.h");
     @cInclude("darkplaces.h");
@@ -71,6 +72,12 @@ pub fn main() !void {
     // timer resolution
     setTimeResolution();
 
+    c.Host_Init();
+    // try host.init();
+
+    while (true) {
+        c.Sys_Frame();
+    }
     std.debug.print("{?}\n", .{registry.registry.get("zig").?.integer});
 }
 

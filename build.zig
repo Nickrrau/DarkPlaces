@@ -39,7 +39,6 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     main.addCMacro("LINK_TO_ZLIB", "0"); // Force static linking of ZLib
     // exe.addCMacro("LINK_TO_LIBJPEG", "0");
 
-
     // build_info static library
     const build_info_lib = b.createModule(.{
         .root_source_file = b.path("build_info.zig"),
@@ -76,6 +75,18 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     });
     sys.addIncludePath(b.path("./"));
 
+    // sys static library
+    const host = b.addObject(.{
+        .name = "host",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("host.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+    });
+    host.addIncludePath(b.path("./"));
+
     // zvar module
     const zvar_mod = b.createModule(.{
         .root_source_file = b.path("zigvar.zig"),
@@ -86,7 +97,6 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     zvar_mod.addIncludePath(b.path("./"));
     main.addImport("zvar", zvar_mod);
 
-
     const exe = b.addExecutable(.{
         .name = custom_name orelse "darkplaces",
         .root_module = main,
@@ -95,6 +105,7 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     // link objects
     exe.addObject(args);
     exe.addObject(sys);
+    exe.addObject(host);
 
     exe.addWin32ResourceFile(.{
         .file = b.path("darkplaces.rc"),
