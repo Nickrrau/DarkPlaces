@@ -239,6 +239,7 @@ void Sys_MakeProcessNice (void);
 void Sys_MakeProcessMean (void);
 
 int Sys_Main(int argc, char *argv[]);
+void Sys_SetTimerResolution();
 
 #endif
 

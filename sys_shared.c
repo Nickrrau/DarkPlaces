@@ -375,7 +375,7 @@ void Sys_Init_Commands (void)
 static LARGE_INTEGER PerformanceFreq;
 /// Windows default timer resolution is only 15.625ms,
 /// this affects (at least) timeGetTime() and all forms of sleeping.
-static void Sys_SetTimerResolution(void)
+void Sys_SetTimerResolution(void)
 {
 	NTSTATUS(NTAPI *qNtQueryTimerResolution)(OUT PULONG MinRes, OUT PULONG MaxRes, OUT PULONG CurrentRes);
 	NTSTATUS(NTAPI *qNtSetTimerResolution)(IN ULONG DesiredRes, IN BOOLEAN SetRes, OUT PULONG ActualRes);

@@ -5,12 +5,25 @@ const c = @cImport({
     @cInclude("SDL.h");
     @cInclude("darkplaces.h");
     @cInclude("sys.h");
+    @cInclude("time.h");
 });
 
 pub const qbool = bool;
 
 export const sys_supportsdlgetticks: bool = true;
 export var nocrashdialog: bool = true;
+
+pub extern "ntdll" fn NtQueryTimerResolution(
+    MaximumTime: *std.os.windows.ULONG,
+    MinimumTime: *std.os.windows.ULONG,
+    CurrentTime: *std.os.windows.ULONG,
+) callconv(.winapi) std.os.windows.NTSTATUS;
+
+pub extern "ntdll" fn NtSetTimerResolution(
+    DesiredTime: std.os.windows.ULONG,
+    SetResolution: std.os.windows.BOOL,
+    ActualTime: *std.os.windows.ULONG,
+) callconv(.winapi) std.os.windows.NTSTATUS;
 
 pub export var zig: zvar.cvar_t = .{
     .flags = c.CF_SHARED,
@@ -51,7 +64,26 @@ pub fn main() !void {
     zvar.global_registry = &registry;
 
     _ = c.Sys_Main(argc, c_ptr);
+
+    // timer resolution
+    setTimeResolution();
+
     std.debug.print("{?}\n", .{registry.registry.get("zig").?.integer});
+}
+
+fn setTimeResolution() void {
+    _ = c.timeBeginPeriod(1);
+    var worst_res: u32 = 0;
+    var best_res: u32 = 0;
+    var cur_res: u32 = 0;
+    _ = NtQueryTimerResolution(&worst_res, &best_res, &cur_res);
+    if (cur_res > best_res) {
+        _ = NtSetTimerResolution(best_res, 1, &cur_res);
+    }
+    _ = std.os.windows.ntdll.NtQueryPerformanceCounter(
+        @ptrCast(&c.PerformanceFreq),
+        null,
+    );
 }
 
 pub export fn Sys_SDL_Delay(ms: c_uint) void {
