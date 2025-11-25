@@ -1,6 +1,7 @@
 const std = @import("std");
 const zvar = @import("zvar");
 const args = @import("args/args_extern.zig");
+const sys_ext = @import("sys_extern.zig");
 const c = @cImport({
     @cInclude("SDL.h");
     @cInclude("darkplaces.h");
@@ -9,6 +10,8 @@ const c = @cImport({
 });
 
 pub const qbool = bool;
+
+extern var sys: sys_ext.SysState;
 
 export const sys_supportsdlgetticks: bool = true;
 export var nocrashdialog: bool = true;

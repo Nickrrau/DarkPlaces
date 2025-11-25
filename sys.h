@@ -238,6 +238,9 @@ void Sys_InitProcessNice (void);
 void Sys_MakeProcessNice (void);
 void Sys_MakeProcessMean (void);
 
+#ifdef WIN32
+static LARGE_INTEGER PerformanceFreq;
+#endif
 int Sys_Main(int argc, char *argv[]);
 void Sys_SetTimerResolution();
 

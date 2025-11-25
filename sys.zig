@@ -1,22 +1,14 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const args = @import("args/args_extern.zig");
+const sys_ext = @import("sys_extern.zig");
 const c = @cImport({
     @cInclude("darkplaces.h");
     @cInclude("time.h");
     @cInclude("sys.h");
 });
 
-pub const sys_t = extern struct {
-    argc: c_int,
-    argv: [*c][*c]const u8,
-    selffd: c_int,
-    outfd: c_int,
-    nicelevel: c_int,
-    nicepossible: bool,
-    isnice: bool,
-};
-pub export var sys: sys_t = undefined;
+pub export var sys: sys_ext.SysState = undefined;
 
 // static cvar_t sys_stdout = {CF_SHARED, "sys_stdout", "1", "0: nothing is written to stdout (-nostdout cmdline option sets this), 1: normal messages are written to stdout, 2: normal messages are written to stderr (-stderr cmdline option sets this)"};
 pub export var sys_stdout = .{};
