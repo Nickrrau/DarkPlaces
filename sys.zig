@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const args = @import("args/args_extern.zig");
 const c = @cImport({
     @cInclude("darkplaces.h");
     @cInclude("time.h");
@@ -34,9 +35,7 @@ pub export fn Sys_AllowProfiling(enable: bool) void {
 
 pub export fn Sys_Print(msg: [*c]const u8, len: usize) void {
     _ = len; // autofix
-    const out = std.io.getStdOut();
-    const writer = out.writer();
-
+    const writer = args.get().output_io.?.writer();
     if (std.fmt.format(writer, "{s}", .{msg})) {
         return;
     } else |_| {

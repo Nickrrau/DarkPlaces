@@ -1,7 +1,6 @@
 const std = @import("std");
 const zvar = @import("zvar");
-const cvar = @import("cvar");
-// const args = @import("args");
+const args = @import("args/args_extern.zig");
 const c = @cImport({
     @cInclude("SDL.h");
     @cInclude("darkplaces.h");
@@ -12,17 +11,6 @@ pub const qbool = bool;
 
 export const sys_supportsdlgetticks: bool = true;
 export var nocrashdialog: bool = true;
-
-pub const sys_t = extern struct {
-    argc: c_int = @import("std").mem.zeroes(c_int),
-    argv: [*c][*c]const u8 = @import("std").mem.zeroes([*c][*c]const u8),
-    selffd: c_int = @import("std").mem.zeroes(c_int),
-    outfd: c_int = @import("std").mem.zeroes(c_int),
-    nicelevel: c_int = @import("std").mem.zeroes(c_int),
-    nicepossible: qbool = @import("std").mem.zeroes(qbool),
-    isnice: qbool = @import("std").mem.zeroes(qbool),
-};
-pub extern var sys: sys_t;
 
 pub export var zig: zvar.cvar_t = .{
     .flags = c.CF_SHARED,
@@ -35,7 +23,6 @@ pub export fn testZig() void {
     const t: [*c]c.cvar_s = @ptrCast(&zig);
     c.Cvar_RegisterVariable(t);
 }
-
 
 pub export fn Zig_RegisterVariable(variable: [*c]zvar.cvar_t) callconv(.C) void {
     zvar.global_registry.register(variable);
@@ -50,10 +37,11 @@ pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     const alloc = gpa.allocator();
 
-    // var args_arena = std.heap.ArenaAllocator.init(alloc);
-    // defer args_arena.deinit();
-    // const parsed_args = try args.init(args_arena.allocator()); 
-    // _ = parsed_args;
+    // Initialize args BEFORE calling Sys_Main since C code needs it
+    var args_arena = std.heap.ArenaAllocator.init(alloc);
+    defer args_arena.deinit();
+    const parsed_args = args.init(&args_arena.allocator());
+    _ = parsed_args;
 
     var cvar_arena = std.heap.ArenaAllocator.init(alloc);
     defer cvar_arena.deinit();
@@ -93,4 +81,3 @@ pub export fn Sys_SDL_Dialog(title: [*c]const u8, string: [*c]const u8) void {
         _ = c.SDL_ShowSimpleMessageBox(c.SDL_MESSAGEBOX_ERROR, title, string, null);
     }
 }
-

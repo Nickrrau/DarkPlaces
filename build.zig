@@ -13,18 +13,88 @@ pub fn build(b: *std.Build) !void {
     custom_name = b.option([]const u8, "custom_name", "Custom Name for executable");
 
     try buildClient(b, target, optimize);
-    try buildServer(b, target, optimize);
+    // try buildServer(b, target, optimize);
 }
 
 fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) !void {
     const cl = b.step("client", "Build Darkplaces Client");
 
-    const exe = b.addExecutable(.{
-        .name = custom_name orelse "darkplaces",
+    const main = b.createModule(.{
+        .root_source_file = b.path("main_sdl.zig"),
         .target = target,
         .optimize = optimize,
-        .root_source_file = b.path("main_sdl.zig"),
     });
+    // TODO: I don't think this is needed...
+    if (target.result.isMinGW()) {
+        main.addCMacro("WIN32", "0");
+        main.addCMacro("_WIN64", "0");
+    }
+    // exe.addCMacro("CONFIG_VIDEO_CAPTURE", "0");
+    main.addCMacro("CONFIG_PEDANTIC", "0");
+    main.addCMacro("_DEFAULT_SOURCE", "0");
+    main.addCMacro("SSE", "0");
+    main.addCMacro("SSE2", "0");
+    main.addCMacro("CONFIG_MENU", "1");
+    main.addCMacro("DP_FREETYPE_STATIC", "0"); // Force static linking of Freetype
+    main.addCMacro("LINK_TO_ZLIB", "0"); // Force static linking of ZLib
+    // exe.addCMacro("LINK_TO_LIBJPEG", "0");
+
+
+    // build_info static library
+    const build_info_lib = b.createModule(.{
+        .root_source_file = b.path("build_info.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    build_info_lib.addIncludePath(b.path("./"));
+    main.addImport("build_info", build_info_lib);
+    main.linkLibrary(b.addStaticLibrary(.{
+        .name = "build_info",
+        .root_module = build_info_lib,
+    }));
+
+    // args module
+    const args = b.addObject(.{
+        .name = "args",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("args/args.zig"),
+            .optimize = optimize,
+            .target = target,
+        }),
+    });
+
+    // sys static library
+    const sys = b.addObject(.{
+        .name = "sys",
+        .root_module = b.addModule("sys", .{
+            .root_source_file = b.path("sys.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+    });
+    sys.addIncludePath(b.path("./"));
+
+    // zvar module
+    const zvar_mod = b.createModule(.{
+        .root_source_file = b.path("zigvar.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = false,
+    });
+    zvar_mod.addIncludePath(b.path("./"));
+    main.addImport("zvar", zvar_mod);
+
+
+    const exe = b.addExecutable(.{
+        .name = custom_name orelse "darkplaces",
+        .root_module = main,
+    });
+
+    // link objects
+    exe.addObject(args);
+    exe.addObject(sys);
 
     exe.addWin32ResourceFile(.{
         .file = b.path("darkplaces.rc"),
@@ -32,52 +102,15 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     });
 
     exe.linkLibC();
-
-    // TODO: I don't think this is needed...
-    if (target.result.isMinGW()) {
-        exe.root_module.addCMacro("WIN32", "0");
-        exe.root_module.addCMacro("_WIN64", "0");
-    }
-
-    // exe.addCMacro("CONFIG_VIDEO_CAPTURE", "0");
-    exe.root_module.addCMacro("CONFIG_PEDANTIC", "0");
-    exe.root_module.addCMacro("_DEFAULT_SOURCE", "0");
-    exe.root_module.addCMacro("SSE", "0");
-    exe.root_module.addCMacro("SSE2", "0");
-    exe.root_module.addCMacro("CONFIG_MENU", "1");
-    exe.root_module.addCMacro("DP_FREETYPE_STATIC", "0"); // Force static linking of Freetype
-    exe.root_module.addCMacro("LINK_TO_ZLIB", "0"); // Force static linking of ZLib
-    // exe.addCMacro("LINK_TO_LIBJPEG", "0");
-
     exe.linkSystemLibrary("psapi");
     exe.linkSystemLibrary("wsock32");
     exe.linkSystemLibrary("ws2_32");
     exe.linkSystemLibrary("winmm");
     // exe.subsystem = .Windows;
-
-    for (common_static_libs) |cfg| {
-        if (cfg.c) {
-            const l = b.addStaticLibrary(.{
-                .name = cfg.name,
-                .root_source_file = b.path(cfg.root_source_file),
-                .target = target,
-                .optimize = optimize,
-            });
-            l.linkLibC();
-            l.addIncludePath(b.path("./"));
-            l.bundle_compiler_rt = true;
-            exe.linkLibrary(l);
-        } else {
-            const mod = b.createModule(.{
-                .root_source_file = b.path(cfg.root_source_file),
-                .target = target,
-                .optimize = optimize,
-                .link_libc = cfg.c,
-            });
-            mod.addIncludePath(b.path("./"));
-            exe.root_module.addImport(cfg.name, mod);
-        }
-    }
+    exe.addCSourceFiles(.{
+        .files = &client ++ &common,
+        .flags = &c_flags,
+    });
 
     const sdl_dep = b.dependency("SDL2", .{
         .optimize = optimize,
@@ -115,10 +148,6 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     exe.addIncludePath(zlib_dep.path(""));
 
     exe.addIncludePath(b.path(""));
-    exe.addCSourceFiles(.{
-        .files = &client ++ &common,
-        .flags = &c_flags,
-    });
 
     b.installArtifact(exe);
     cl.dependOn(b.getInstallStep());
@@ -136,93 +165,68 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     run_step.dependOn(&run.step);
 }
 
-fn buildServer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) !void {
-    const sv = b.step("server", "Build Darkplaces Server");
-    const exe = b.addExecutable(.{
-        .name = "darkplaces_server",
-        .target = target,
-        .optimize = optimize,
-    });
+// fn buildServer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) !void {
+//     const sv = b.step("server", "Build Darkplaces Server");
+//     const exe = b.addExecutable(.{
+//         .name = "darkplaces_server",
+//         .target = target,
+//         .optimize = optimize,
+//     });
+//
+//     exe.linkLibC();
+//     if (target.result.isMinGW()) {
+//         exe.root_module.addCMacro("WIN32", "1");
+//         exe.root_module.addCMacro("_WIN64", "1");
+//     }
+//     exe.root_module.addCMacro("CONFIG_PEDANTIC", "0");
+//     exe.root_module.addCMacro("_DEFAULT_SOURCE", "0");
+//     exe.root_module.addCMacro("SSE", "0");
+//     exe.root_module.addCMacro("SSE2", "0");
+//     exe.root_module.addCMacro("DLINK_TO_ZLIB", "0");
+//
+//     exe.linkSystemLibrary("psapi");
+//     exe.linkSystemLibrary("wsock32");
+//     exe.linkSystemLibrary("ws2_32");
+//     exe.linkSystemLibrary("winmm");
+//     exe.subsystem = .Console;
+//
+//     for (common_static_libs) |cfg| {
+//         const l = b.addStaticLibrary(.{
+//             .name = cfg.name,
+//             .root_source_file = b.path(cfg.root_source_file),
+//             .target = target,
+//             .optimize = optimize,
+//         });
+//         if (cfg.c) {
+//             l.linkLibC();
+//             l.addIncludePath(b.path("./"));
+//         }
+//         l.bundle_compiler_rt = true;
+//         exe.linkLibrary(l);
+//     }
+//
+//     exe.addCSourceFiles(.{
+//         .files = &common ++ &server,
+//         .flags = &c_flags,
+//     });
+//
+//     const install = b.addInstallArtifact(exe, .{});
+//     sv.dependOn(&install.step);
+//     b.default_step.dependOn(&install.step);
+//
+//     const run = b.addRunArtifact(exe);
+//     if (base_dir != null) {
+//         run.addArg("-basedir");
+//         run.addArg(base_dir.?);
+//     }
+//     if (game != null) {
+//         run.addArg("-game");
+//         run.addArg(game.?);
+//     }
+//     const run_step = b.step("run_server", "Run Darkplaces Server");
+//     run_step.dependOn(&run.step);
+// }
 
-    exe.linkLibC();
-    if (target.result.isMinGW()) {
-        exe.root_module.addCMacro("WIN32", "1");
-        exe.root_module.addCMacro("_WIN64", "1");
-    }
-    exe.root_module.addCMacro("CONFIG_PEDANTIC", "0");
-    exe.root_module.addCMacro("_DEFAULT_SOURCE", "0");
-    exe.root_module.addCMacro("SSE", "0");
-    exe.root_module.addCMacro("SSE2", "0");
-    exe.root_module.addCMacro("DLINK_TO_ZLIB", "0");
-
-    exe.linkSystemLibrary("psapi");
-    exe.linkSystemLibrary("wsock32");
-    exe.linkSystemLibrary("ws2_32");
-    exe.linkSystemLibrary("winmm");
-    exe.subsystem = .Console;
-
-    for (common_static_libs) |cfg| {
-        const l = b.addStaticLibrary(.{
-            .name = cfg.name,
-            .root_source_file = b.path(cfg.root_source_file),
-            .target = target,
-            .optimize = optimize,
-        });
-        if (cfg.c) {
-            l.linkLibC();
-            l.addIncludePath(b.path("./"));
-        }
-        l.bundle_compiler_rt = true;
-        exe.linkLibrary(l);
-    }
-
-    exe.addCSourceFiles(.{
-        .files = &common ++ &server,
-        .flags = &c_flags,
-    });
-
-    const install = b.addInstallArtifact(exe, .{});
-    sv.dependOn(&install.step);
-    b.default_step.dependOn(&install.step);
-
-    const run = b.addRunArtifact(exe);
-    if (base_dir != null) {
-        run.addArg("-basedir");
-        run.addArg(base_dir.?);
-    }
-    if (game != null) {
-        run.addArg("-game");
-        run.addArg(game.?);
-    }
-    const run_step = b.step("run_server", "Run Darkplaces Server");
-    run_step.dependOn(&run.step);
-}
-
-const common_static_libs = [_]struct {
-    name: []const u8,
-    root_source_file: []const u8,
-    bundle_compiler_rt: bool,
-    c: bool,
-}{
-    .{
-        .name = "build_info",
-        .root_source_file = "build_info.zig",
-        .bundle_compiler_rt = true,
-        .c = true,
-    },
-    .{
-        .name = "sys",
-        .root_source_file = "sys.zig",
-        .bundle_compiler_rt = true,
-        .c = true,
-    },
-    .{
-        .name = "zvar",
-        .root_source_file = "zigvar.zig",
-        .bundle_compiler_rt = true,
-        .c = false,
-    },
-};
 const cl_static_libs = []std.Build.StaticLibraryOptions{};
 const sv_static_libs = []std.Build.StaticLibraryOptions{};
 
