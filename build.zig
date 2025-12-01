@@ -87,6 +87,18 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     });
     host.addIncludePath(b.path("./"));
 
+    // thread module
+    const thread = b.addObject(.{
+        .name = "thread",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("thread.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+    });
+    thread.addIncludePath(b.path("./"));
+
     // zvar module
     const zvar_mod = b.createModule(.{
         .root_source_file = b.path("zigvar.zig"),
@@ -106,6 +118,7 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     exe.addObject(args);
     exe.addObject(sys);
     exe.addObject(host);
+    exe.addObject(thread);
 
     exe.addWin32ResourceFile(.{
         .file = b.path("darkplaces.rc"),
@@ -378,7 +391,7 @@ const client = [_][]const u8{
     "snd_sdl.c",
     "snd_wav.c",
     "sys_sdl.c",
-    "thread_sdl.c",
+    // "thread_sdl.c", // Replaced by thread.zig
     "vid_sdl.c",
     "menu.c",
     "mvm_cmds.c",
