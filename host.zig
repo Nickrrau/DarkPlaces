@@ -1,12 +1,6 @@
 const std = @import("std");
 const HostState = @import("host_extern.zig");
-const c = @cImport({
-    @cInclude("darkplaces.h");
-    @cInclude("libcurl.h");
-    @cInclude("utf8lib.h");
-    @cInclude("taskqueue.h");
-    @cInclude("quakedef.h");
-});
+const c = @import("c");
 
 extern fn Sys_SDL_Init() void;
 

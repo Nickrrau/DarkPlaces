@@ -3,9 +3,9 @@ const ArgsState = @import("args_extern.zig").ArgsState;
 
 pub var global_state: ?ArgsState = null;
 
-pub export fn ArgsInit(alloc: *const std.mem.Allocator) *ArgsState {
+pub export fn ArgsInit(juicy_init: *const std.process.Init) *ArgsState {
     std.debug.assert(global_state == null);
-    global_state = ArgsState.init(alloc.*) catch @panic("Failed to init arg state");
+    global_state = ArgsState.init(juicy_init) catch @panic("Failed to init arg state");
     return &global_state.?;
 }
 

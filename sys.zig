@@ -11,7 +11,7 @@ const c = @cImport({
 pub export var sys: sys_ext.SysState = undefined;
 
 // static cvar_t sys_stdout = {CF_SHARED, "sys_stdout", "1", "0: nothing is written to stdout (-nostdout cmdline option sets this), 1: normal messages are written to stdout, 2: normal messages are written to stderr (-stderr cmdline option sets this)"};
-pub export var sys_stdout = .{};
+pub export var sys_stdout: c_int = 1; // 1 = normal messages to stdout
 
 var sys_timestring: [128]u8 = [_]u8{0} ** 128;
 pub export fn Sys_TimeString(timeformat: [*c]const u8) [*c]u8 {
@@ -27,11 +27,11 @@ pub export fn Sys_AllowProfiling(enable: bool) void {
 
 pub export fn Sys_Print(msg: [*c]const u8, len: usize) void {
     _ = len; // autofix
-    const writer = args.get().output_io.?.writer();
-    if (std.fmt.format(writer, "{s}", .{msg})) {
-        return;
-    } else |_| {
-        return;
+    if (args.get().output_io) |*f| {
+        var buffer: [4096]u8 = undefined;
+        var writer = f.writer(args.get().io, &buffer);
+        _ = std.fmt.bufPrint(&buffer, "{s}", .{msg}) catch {};
+        writer.flush() catch {};
     }
 }
 

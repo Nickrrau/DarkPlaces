@@ -13,165 +13,212 @@ pub fn build(b: *std.Build) !void {
     custom_name = b.option([]const u8, "custom_name", "Custom Name for executable");
 
     try buildClient(b, target, optimize);
-    // try buildServer(b, target, optimize);
 }
 
 fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) !void {
     const cl = b.step("client", "Build Darkplaces Client");
 
-    const main = b.createModule(.{
+    const main_c = b.addTranslateC(.{
+        .root_source_file = b.path("main.h"),
+        .optimize = optimize,
+        .target = target,
+    });
+    main_c.addIncludePath(b.path("./"));
+    if (target.result.isMinGW()) {
+        main_c.defineCMacro("WIN32", "0");
+        main_c.defineCMacro("_WIN64", "0");
+    }
+    main_c.defineCMacro("__STDC_VERSION__", "201112L");
+    main_c.defineCMacro("CONFIG_PEDANTIC", "0");
+    main_c.defineCMacro("_DEFAULT_SOURCE", "0");
+    main_c.defineCMacro("SSE", "0");
+    main_c.defineCMacro("SSE2", "0");
+    main_c.defineCMacro("CONFIG_MENU", "1");
+    main_c.defineCMacro("DP_FREETYPE_STATIC", "0");
+    main_c.defineCMacro("LINK_TO_ZLIB", "0");
+
+    main_c.linkSystemLibrary("psapi", .{});
+    main_c.linkSystemLibrary("wsock32", .{});
+    main_c.linkSystemLibrary("ws2_32", .{});
+    main_c.linkSystemLibrary("winmm", .{});
+
+    const main_mod = b.addModule("darkplaces", .{
         .root_source_file = b.path("main_sdl.zig"),
         .target = target,
         .optimize = optimize,
-    });
-    // TODO: I don't think this is needed...
-    if (target.result.isMinGW()) {
-        main.addCMacro("WIN32", "0");
-        main.addCMacro("_WIN64", "0");
-    }
-    // exe.addCMacro("CONFIG_VIDEO_CAPTURE", "0");
-    main.addCMacro("CONFIG_PEDANTIC", "0");
-    main.addCMacro("_DEFAULT_SOURCE", "0");
-    main.addCMacro("SSE", "0");
-    main.addCMacro("SSE2", "0");
-    main.addCMacro("CONFIG_MENU", "1");
-    main.addCMacro("DP_FREETYPE_STATIC", "0"); // Force static linking of Freetype
-    main.addCMacro("LINK_TO_ZLIB", "0"); // Force static linking of ZLib
-    // exe.addCMacro("LINK_TO_LIBJPEG", "0");
-
-    // build_info static library
-    const build_info_lib = b.createModule(.{
-        .root_source_file = b.path("build_info.zig"),
-        .target = target,
-        .optimize = optimize,
         .link_libc = true,
-    });
-    build_info_lib.addIncludePath(b.path("./"));
-    main.addImport("build_info", build_info_lib);
-    main.linkLibrary(b.addStaticLibrary(.{
-        .name = "build_info",
-        .root_module = build_info_lib,
-    }));
-
-    // args module
-    const args = b.addObject(.{
-        .name = "args",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("args/args.zig"),
-            .optimize = optimize,
-            .target = target,
-        }),
+        .imports = &.{
+            .{
+                .name = "c",
+                .module = main_c.createModule(),
+            },
+        }
     });
 
-    // sys static library
-    const sys = b.addObject(.{
-        .name = "sys",
-        .root_module = b.addModule("sys", .{
-            .root_source_file = b.path("sys.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    sys.addIncludePath(b.path("./"));
-
-    // sys static library
-    const host = b.addObject(.{
-        .name = "host",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("host.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    host.addIncludePath(b.path("./"));
-
-    // thread module
-    const thread = b.addObject(.{
-        .name = "thread",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("thread.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
-    });
-    thread.addIncludePath(b.path("./"));
-
-    // zvar module
-    const zvar_mod = b.createModule(.{
-        .root_source_file = b.path("zigvar.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = false,
-    });
-    zvar_mod.addIncludePath(b.path("./"));
-    main.addImport("zvar", zvar_mod);
+    if (target.result.isMinGW()) {
+        main_mod.addCMacro("WIN32", "0");
+        main_mod.addCMacro("_WIN64", "0");
+    }
+    main_mod.addCMacro("CONFIG_PEDANTIC", "0");
+    main_mod.addCMacro("_DEFAULT_SOURCE", "0");
+    main_mod.addCMacro("SSE", "0");
+    main_mod.addCMacro("SSE2", "0");
+    main_mod.addCMacro("CONFIG_MENU", "1");
+    main_mod.addCMacro("DP_FREETYPE_STATIC", "0");
+    main_mod.addCMacro("LINK_TO_ZLIB", "0");
+    main_mod.addIncludePath(b.path("./"));
 
     const exe = b.addExecutable(.{
         .name = custom_name orelse "darkplaces",
-        .root_module = main,
+        .root_module = main_mod,
     });
 
-    // link objects
-    exe.addObject(args);
-    exe.addObject(sys);
-    exe.addObject(host);
-    exe.addObject(thread);
+    const c_files = try b.allocator.alloc([]const u8, client.len + common.len);
+    for (client, 0..) |file, i| {
+        c_files[i] = file;
+    }
+    for (common, 0..) |file, i| {
+        c_files[client.len + i] = file;
+    }
 
-    exe.addWin32ResourceFile(.{
+    for (c_files) |file| {
+        main_mod.addCSourceFile(.{
+            .file = b.path(file),
+            .flags = &c_flags,
+        });
+    }
+
+    main_mod.linkSystemLibrary("psapi", .{});
+    main_mod.linkSystemLibrary("wsock32", .{});
+    main_mod.linkSystemLibrary("ws2_32", .{});
+    main_mod.linkSystemLibrary("winmm", .{});
+
+    const translate_c = b.addTranslateC(.{
+        .root_source_file = b.path("c.h"),
+        .optimize = optimize,
+        .target = target,
+    });
+
+    main_mod.addWin32ResourceFile(.{
         .file = b.path("darkplaces.rc"),
         .flags = &.{ "/D_UNICODE", "/DUNICODE" },
-    });
-
-    exe.linkLibC();
-    exe.linkSystemLibrary("psapi");
-    exe.linkSystemLibrary("wsock32");
-    exe.linkSystemLibrary("ws2_32");
-    exe.linkSystemLibrary("winmm");
-    // exe.subsystem = .Windows;
-    exe.addCSourceFiles(.{
-        .files = &client ++ &common,
-        .flags = &c_flags,
     });
 
     const sdl_dep = b.dependency("SDL2", .{
         .optimize = optimize,
         .target = target,
     });
-    exe.linkLibrary(sdl_dep.artifact("SDL2"));
-    exe.addIncludePath(sdl_dep.path("include"));
+    main_mod.linkLibrary(sdl_dep.artifact("SDL2"));
+    main_mod.addIncludePath(sdl_dep.path("include"));
+    main_c.addIncludePath(sdl_dep.path("include"));
 
     const freetype_dep = b.dependency("freetype", .{
         .optimize = optimize,
         .target = target,
     });
-    exe.linkLibrary(freetype_dep.artifact("freetype"));
-    exe.addIncludePath(freetype_dep.path("include"));
+    main_mod.linkLibrary(freetype_dep.artifact("freetype"));
+    main_mod.addIncludePath(freetype_dep.path("include"));
 
     const ogg_dep = b.dependency("libogg", .{
         .optimize = optimize,
         .target = target,
     });
-    exe.linkLibrary(ogg_dep.artifact("ogg"));
-    exe.addIncludePath(ogg_dep.path("include"));
+    main_mod.linkLibrary(ogg_dep.artifact("ogg"));
+    main_mod.addIncludePath(ogg_dep.path("include"));
 
     const vorbis_dep = b.dependency("libvorbis", .{
         .optimize = optimize,
         .target = target,
     });
-    exe.linkLibrary(vorbis_dep.artifact("vorbis"));
-    exe.addIncludePath(vorbis_dep.path("include"));
+    main_mod.linkLibrary(vorbis_dep.artifact("vorbis"));
+    main_mod.addIncludePath(vorbis_dep.path("include"));
 
     const zlib_dep = b.dependency("zlib", .{
         .optimize = optimize,
         .target = target,
     });
-    exe.linkLibrary(zlib_dep.artifact("zlib"));
-    exe.addIncludePath(zlib_dep.path(""));
+    main_mod.linkLibrary(zlib_dep.artifact("zlib"));
+    main_mod.addIncludePath(zlib_dep.path(""));
 
-    exe.addIncludePath(b.path(""));
+    const build_info_mod = b.addModule("build_info", .{
+        .root_source_file = b.path("build_info.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    build_info_mod.addIncludePath(b.path("./"));
+    main_mod.addImport("build_info", build_info_mod);
+
+    const build_info_lib = b.addLibrary(.{
+        .name = "build_info",
+        .root_module = build_info_mod,
+        .linkage = .static,
+    });
+    main_mod.linkLibrary(build_info_lib);
+
+    const args_mod = b.addModule("args", .{
+        .root_source_file = b.path("args/args.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const args_obj = b.addObject(.{
+        .name = "args",
+        .root_module = args_mod,
+    });
+    main_mod.addObject(args_obj);
+
+    const sys_mod = b.addModule("sys", .{
+        .root_source_file = b.path("sys.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    sys_mod.addIncludePath(b.path("./"));
+    const sys_obj = b.addObject(.{
+        .name = "sys",
+        .root_module = sys_mod,
+    });
+    main_mod.addObject(sys_obj);
+
+    const host_mod = b.addModule("host", .{
+        .root_source_file = b.path("host.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{
+                .name = "c",
+                .module = translate_c.createModule(),
+            },
+        },
+    });
+    host_mod.addIncludePath(b.path("./"));
+    const host_obj = b.addObject(.{
+        .name = "host",
+        .root_module = host_mod,
+    });
+    main_mod.addObject(host_obj);
+
+    const thread_mod = b.addModule("thread", .{
+        .root_source_file = b.path("thread.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    thread_mod.addIncludePath(b.path("./"));
+    const thread_obj = b.addObject(.{
+        .name = "thread",
+        .root_module = thread_mod,
+    });
+    main_mod.addObject(thread_obj);
+
+    const zvar_mod = b.addModule("zvar", .{
+        .root_source_file = b.path("zigvar.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    zvar_mod.addIncludePath(b.path("./"));
+    main_mod.addImport("zvar", zvar_mod);
 
     b.installArtifact(exe);
     cl.dependOn(b.getInstallStep());
@@ -188,71 +235,6 @@ fn buildClient(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     const run_step = b.step("run_client", "Run Darkplaces Client");
     run_step.dependOn(&run.step);
 }
-
-// fn buildServer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) !void {
-//     const sv = b.step("server", "Build Darkplaces Server");
-//     const exe = b.addExecutable(.{
-//         .name = "darkplaces_server",
-//         .target = target,
-//         .optimize = optimize,
-//     });
-//
-//     exe.linkLibC();
-//     if (target.result.isMinGW()) {
-//         exe.root_module.addCMacro("WIN32", "1");
-//         exe.root_module.addCMacro("_WIN64", "1");
-//     }
-//     exe.root_module.addCMacro("CONFIG_PEDANTIC", "0");
-//     exe.root_module.addCMacro("_DEFAULT_SOURCE", "0");
-//     exe.root_module.addCMacro("SSE", "0");
-//     exe.root_module.addCMacro("SSE2", "0");
-//     exe.root_module.addCMacro("DLINK_TO_ZLIB", "0");
-//
-//     exe.linkSystemLibrary("psapi");
-//     exe.linkSystemLibrary("wsock32");
-//     exe.linkSystemLibrary("ws2_32");
-//     exe.linkSystemLibrary("winmm");
-//     exe.subsystem = .Console;
-//
-//     for (common_static_libs) |cfg| {
-//         const l = b.addStaticLibrary(.{
-//             .name = cfg.name,
-//             .root_source_file = b.path(cfg.root_source_file),
-//             .target = target,
-//             .optimize = optimize,
-//         });
-//         if (cfg.c) {
-//             l.linkLibC();
-//             l.addIncludePath(b.path("./"));
-//         }
-//         l.bundle_compiler_rt = true;
-//         exe.linkLibrary(l);
-//     }
-//
-//     exe.addCSourceFiles(.{
-//         .files = &common ++ &server,
-//         .flags = &c_flags,
-//     });
-//
-//     const install = b.addInstallArtifact(exe, .{});
-//     sv.dependOn(&install.step);
-//     b.default_step.dependOn(&install.step);
-//
-//     const run = b.addRunArtifact(exe);
-//     if (base_dir != null) {
-//         run.addArg("-basedir");
-//         run.addArg(base_dir.?);
-//     }
-//     if (game != null) {
-//         run.addArg("-game");
-//         run.addArg(game.?);
-//     }
-//     const run_step = b.step("run_server", "Run Darkplaces Server");
-//     run_step.dependOn(&run.step);
-// }
-
-const cl_static_libs = []std.Build.StaticLibraryOptions{};
-const sv_static_libs = []std.Build.StaticLibraryOptions{};
 
 const c_flags = [_][]const u8{
     "-std=c17",
@@ -376,13 +358,6 @@ const common = [_][]const u8{
     "zone.c",
 };
 
-const video_capture = [_][]const u8{
-    "av_backend_libav.c",
-    "cap_avi.c",
-    "cap_ogg.c",
-    "cl_video_jamdecode.c",
-};
-
 const client = [_][]const u8{
     "snd_main.c",
     "snd_mem.c",
@@ -391,15 +366,7 @@ const client = [_][]const u8{
     "snd_sdl.c",
     "snd_wav.c",
     "sys_sdl.c",
-    // "thread_sdl.c", // Replaced by thread.zig
     "vid_sdl.c",
     "menu.c",
     "mvm_cmds.c",
-};
-
-const server = [_][]const u8{
-    "snd_null.c",
-    "vid_null.c",
-    "sys_null.c",
-    "thread_null.c",
 };

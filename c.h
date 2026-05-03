@@ -1,0 +1,5 @@
+#include "darkplaces.h"
+#include "libcurl.h"
+#include "utf8lib.h"
+#include "taskqueue.h"
+#include "quakedef.h"

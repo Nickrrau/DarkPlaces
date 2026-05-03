@@ -3,12 +3,7 @@ const zvar = @import("zvar");
 const args = @import("args/args_extern.zig");
 const sys_ext = @import("sys_extern.zig");
 const host = @import("host_extern.zig");
-const c = @cImport({
-    @cInclude("SDL.h");
-    @cInclude("darkplaces.h");
-    @cInclude("sys.h");
-    @cInclude("time.h");
-});
+const c = @import("c");
 
 pub const qbool = bool;
 
@@ -41,30 +36,27 @@ pub export fn testZig() void {
     c.Cvar_RegisterVariable(t);
 }
 
-pub export fn Zig_RegisterVariable(variable: [*c]zvar.cvar_t) callconv(.C) void {
+pub export fn Zig_RegisterVariable(variable: [*c]zvar.cvar_t) callconv(.c) void {
     zvar.global_registry.register(variable);
 }
 
-pub fn main() !void {
+pub fn main(init: std.process.Init) !void {
     std.debug.print("Entered Main\n", .{});
-    const argv = std.os.argv;
-    const argc: c_int = @intCast(argv.len);
-    const c_ptr: [*c][*c]u8 = @ptrCast(argv.ptr);
+    const gpa = init.gpa;
 
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    const alloc = gpa.allocator();
+    const argv: []const [:0]const u8 = try init.minimal.args.toSlice(gpa);
+    const argc: c_int = @intCast(argv.len);
+    const c_ptr: [*c][*c]u8 = @ptrCast(@constCast(argv.ptr));
 
     // Initialize args BEFORE calling Sys_Main since C code needs it
-    var args_arena = std.heap.ArenaAllocator.init(alloc);
-    defer args_arena.deinit();
-    const parsed_args = args.init(&args_arena.allocator());
+    const parsed_args = args.init(&init);
     _ = parsed_args;
 
-    var cvar_arena = std.heap.ArenaAllocator.init(alloc);
+    var cvar_arena = std.heap.ArenaAllocator.init(gpa);
     defer cvar_arena.deinit();
 
     var registry = zvar.CVARRegistry(zvar.cvar_t).init(cvar_arena.allocator());
-    defer registry.deinit();
+    defer registry.deinit(cvar_arena.allocator());
     zvar.global_registry = &registry;
 
     _ = c.Sys_Main(argc, c_ptr);
@@ -75,10 +67,10 @@ pub fn main() !void {
     c.Host_Init();
     // try host.init();
 
-    while (true) {
-        c.Sys_Frame();
-    }
-    std.debug.print("{?}\n", .{registry.registry.get("zig").?.integer});
+    // while (true) {
+    //     c.Sys_Frame();
+    // }
+    std.debug.print("{d}\n", .{registry.registry.get("zig").?.integer});
 }
 
 fn setTimeResolution() void {
@@ -88,11 +80,11 @@ fn setTimeResolution() void {
     var cur_res: u32 = 0;
     _ = NtQueryTimerResolution(&worst_res, &best_res, &cur_res);
     if (cur_res > best_res) {
-        _ = NtSetTimerResolution(best_res, 1, &cur_res);
+        _ = NtSetTimerResolution(best_res, .TRUE, &cur_res);
     }
-    _ = std.os.windows.ntdll.NtQueryPerformanceCounter(
+    _ = std.os.windows.ntdll.RtlQueryPerformanceCounter(
         @ptrCast(&c.PerformanceFreq),
-        null,
+        // null,
     );
 }
 

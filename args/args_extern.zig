@@ -1,8 +1,8 @@
 const std = @import("std");
 
-extern fn ArgsInit(alloc: *const std.mem.Allocator) *ArgsState;
-pub fn init(alloc: *const std.mem.Allocator) *ArgsState {
-    return ArgsInit(alloc);
+extern fn ArgsInit(init_juicy: *const std.process.Init) *ArgsState;
+pub fn init(init_juicy: *const std.process.Init) *ArgsState {
+    return ArgsInit(init_juicy);
 }
 
 extern fn ArgsGet() *ArgsState;
@@ -15,8 +15,10 @@ pub const ArgsState = struct {
     // 0 = Off, 1 = Dev Mode, 2 = Higher Verbosity Dev Mode
     developer_level: u8 = 0,
 
+    io: std.Io,
+
     // --noterminal, --nostdout, --stderr
-    output_io: ?std.fs.File = null,
+    output_io: ?std.Io.File = null,
 
     //Config/Game Directories
     // --customgamename
@@ -151,11 +153,15 @@ pub const ArgsState = struct {
     // --touchscreen_xdpi
     // touchscreen_xdpi: f32 = 0.0,
 
-    pub fn init(alloc: std.mem.Allocator) !ArgsState {
-        var parser = ArgsState{};
-        var args_iter = try std.process.argsWithAllocator(alloc);
+    pub fn init(juicy_init: *const std.process.Init) !ArgsState {
+        const gpa = juicy_init.gpa;
+        var args_iter = try juicy_init.minimal.args.iterateAllocator(gpa);
         defer args_iter.deinit();
-        parser.output_io = std.io.getStdOut();
+
+        var parser = ArgsState{
+            .io = juicy_init.io,
+            .output_io = std.Io.File.stdout(),
+        };
 
         while (args_iter.next()) |a| {
             if (std.mem.eql(u8, a, "--developer")) {
@@ -171,7 +177,7 @@ pub const ArgsState = struct {
                 parser.output_io = null;
             }
             if (std.mem.eql(u8, a, "--stderr")) {
-                parser.output_io = std.io.getStdErr();
+                parser.output_io = std.Io.File.stderr();
             }
             // if (std.mem.eql(u8, a, "--basedir")) {
             //     if (args_iter.next()) |d| parser.base_dir = try alloc.dupe(u8, d);
