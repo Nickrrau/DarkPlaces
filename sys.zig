@@ -52,6 +52,9 @@ pub export fn Sys_HaveSSE2() bool {
     };
 }
 
+// pub export fn Sys_InitSignals() void {
+// }
+
 // pub export fn Sys_Init_Commands() void {
 //
 // }

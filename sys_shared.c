@@ -1127,7 +1127,7 @@ static inline double Sys_UpdateTime (double newtime, double oldtime)
 	#include <emscripten.h>
 #endif
 /// JS+WebGL doesn't support a main loop, only a function called to run a frame.
-static void Sys_Frame(void)
+void Sys_Frame(void)
 {
 	double time, newtime, sleeptime;
 #ifdef __EMSCRIPTEN__

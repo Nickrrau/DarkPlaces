@@ -242,6 +242,7 @@ void Sys_MakeProcessMean (void);
 static LARGE_INTEGER PerformanceFreq;
 #endif
 int Sys_Main(int argc, char *argv[]);
+void Sys_Frame();
 void Sys_SetTimerResolution();
 
 #endif

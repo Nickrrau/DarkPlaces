@@ -5,7 +5,7 @@ pub fn init() !void {
 }
 
 
-pub const State = enum {
+pub const State = enum(u32) {
     INIT,
     LOADING,
     ACTIVE,
@@ -14,7 +14,7 @@ pub const State = enum {
     FAILED,
 };
 
-pub const HostState = struct {
+pub const HostState = extern struct {
     // jmp_buf abortframe;
 
     // int state;
@@ -39,7 +39,7 @@ pub const HostState = struct {
     paused: bool,
 
     // cmd_buf_t *cbuf;
-    cmd_buffer: ?[]const u8,
+    cmd_buffer: *[]const u8,
 
     hook: Hook,
 };

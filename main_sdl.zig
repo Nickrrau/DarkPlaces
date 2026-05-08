@@ -2,12 +2,13 @@ const std = @import("std");
 const zvar = @import("zvar");
 const args = @import("args/args_extern.zig");
 const sys_ext = @import("sys_extern.zig");
-const host = @import("host_extern.zig");
+const host_ext = @import("host_extern.zig");
 const c = @import("c");
 
 pub const qbool = bool;
 
 extern var sys: sys_ext.SysState;
+extern var host: host_ext.HostState;
 
 export const sys_supportsdlgetticks: bool = true;
 export var nocrashdialog: bool = true;
@@ -45,8 +46,8 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
 
     const argv: []const [:0]const u8 = try init.minimal.args.toSlice(gpa);
-    const argc: c_int = @intCast(argv.len);
-    const c_ptr: [*c][*c]u8 = @ptrCast(@constCast(argv.ptr));
+    sys.argc = @intCast(argv.len);
+    sys.argv = @ptrCast(@constCast(argv.ptr));
 
     // Initialize args BEFORE calling Sys_Main since C code needs it
     const parsed_args = args.init(&init);
@@ -59,18 +60,38 @@ pub fn main(init: std.process.Init) !void {
     defer registry.deinit(cvar_arena.allocator());
     zvar.global_registry = &registry;
 
-    _ = c.Sys_Main(argc, c_ptr);
-
     // timer resolution
     setTimeResolution();
+
+    Sys_SDL_Init();
 
     c.Host_Init();
     // try host.init();
 
-    // while (true) {
-    //     c.Sys_Frame();
-    // }
+    while (true) c.Sys_Frame();
+
     std.debug.print("{d}\n", .{registry.registry.get("zig").?.integer});
+}
+
+fn frame() void {
+    var time: f64 = 0;
+    var new_time: f64 = 0;
+    var sleep_time: f64 = 0;
+
+    if (host.state >= .SHUTDOWN) {
+        c.Host_Shutdown();
+        return;
+    }
+
+    new_time = c.Sys_DirtyTime();
+    time = c.Sys_UpdateTime(new_time, host.dirtytime);
+    host.realtime += time;
+    host.dirtytime = new_time;
+
+    sleep_time = c.Host_Frame(time);
+    sleep_time -= c.Sys_DirtyTime() - host.dirtytime;
+
+    host.sleep_time = c.Sys_Sleep(sleep_time);
 }
 
 fn setTimeResolution() void {

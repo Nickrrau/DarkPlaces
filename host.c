@@ -372,7 +372,7 @@ void Host_Init (void)
 	int i;
 	char vabuf[1024];
 
-	Sys_SDL_Init();
+	// Sys_SDL_Init();
 
 	Memory_Init();
 
